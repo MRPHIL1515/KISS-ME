@@ -1,60 +1,129 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Heart, Brain, Target, Trophy, RefreshCw } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
-// --- Quiz Component ---
-const Quiz = () => {
-  const questions = [
-    { q: "Où nous sommes-nous rencontrés pour la première fois ?", options: ["Au parc", "Au café", "À une soirée", "En ligne"], a: 1 },
-    { q: "Quelle est ma couleur préférée ?", options: ["Bleu", "Rouge", "Vert", "Rose"], a: 3 },
-    { q: "Quel est notre film préféré ?", options: ["Titanic", "La La Land", "N'oublie jamais", "Inception"], a: 1 }
-  ];
-  const [currentQ, setCurrentQ] = useState(0);
+// --- LoveCatch Component ---
+const LoveCatch = () => {
   const [score, setScore] = useState(0);
-  const [showResult, setShowResult] = useState(false);
+  const [missed, setMissed] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [hearts, setHearts] = useState<{ id: number, x: number, y: number, speed: number }[]>([]);
+  const [basketX, setBasketX] = useState(50);
+  const gameAreaRef = useRef<HTMLDivElement>(null);
 
-  const handleAnswer = (index: number) => {
-    if (index === questions[currentQ].a) setScore(score + 1);
-    if (currentQ < questions.length - 1) {
-      setCurrentQ(currentQ + 1);
-    } else {
-      setShowResult(true);
-      if (score + (index === questions[currentQ].a ? 1 : 0) === questions.length) {
-        confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-      }
-    }
+  const startGame = () => {
+    setScore(0);
+    setMissed(0);
+    setHearts([]);
+    setIsPlaying(true);
   };
 
-  if (showResult) {
+  useEffect(() => {
+    if (!isPlaying) return;
+
+    const interval = setInterval(() => {
+      setHearts(prev => [
+        ...prev,
+        {
+          id: Date.now(),
+          x: Math.random() * 90 + 5,
+          y: -10,
+          speed: Math.random() * 2 + 2
+        }
+      ]);
+    }, 800);
+
+    const gameLoop = setInterval(() => {
+      setHearts(prev => {
+        const next = prev.map(h => ({ ...h, y: h.y + h.speed }));
+        
+        // Check for catches
+        const caught = next.filter(h => h.y > 85 && h.y < 95 && Math.abs(h.x - basketX) < 10);
+        if (caught.length > 0) {
+          setScore(s => s + caught.length);
+        }
+
+        // Check for misses
+        const missedHearts = next.filter(h => h.y >= 100);
+        if (missedHearts.length > 0) {
+          setMissed(m => m + missedHearts.length);
+        }
+
+        return next.filter(h => h.y < 100 && !(h.y > 85 && h.y < 95 && Math.abs(h.x - basketX) < 10));
+      });
+    }, 30);
+
+    return () => {
+      clearInterval(interval);
+      clearInterval(gameLoop);
+    };
+  }, [isPlaying, basketX]);
+
+  useEffect(() => {
+    if (missed >= 5) {
+      setIsPlaying(false);
+      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+    }
+  }, [missed]);
+
+  const handleMouseMove = (e: React.MouseEvent | React.TouchEvent) => {
+    if (!gameAreaRef.current) return;
+    const rect = gameAreaRef.current.getBoundingClientRect();
+    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+    const x = ((clientX - rect.left) / rect.width) * 100;
+    setBasketX(Math.max(5, Math.min(95, x)));
+  };
+
+  if (!isPlaying && missed >= 5) {
     return (
       <div className="text-center space-y-6">
         <Trophy className="w-16 h-16 mx-auto text-yellow-400" />
-        <h3 className="text-2xl font-serif">Résultat du Quiz</h3>
-        <p className="text-xl">Tu as eu {score} sur {questions.length} !</p>
-        {score === questions.length ? (
-          <p className="text-brand-pink font-bold text-lg">Parfait ! Tu me connais par cœur ❤️</p>
-        ) : (
-          <p className="text-brand-dark/70">Presque parfait ! Je t'aime quand même 💕</p>
-        )}
-        <button onClick={() => { setCurrentQ(0); setScore(0); setShowResult(false); }} className="btn-primary px-6 py-2 rounded-full mt-4">
-          Rejouer
+        <h3 className="text-2xl font-serif">Partie terminée !</h3>
+        <p className="text-xl">Tu as attrapé {score} cœurs ! ❤️</p>
+        <button onClick={startGame} className="btn-primary px-6 py-2 rounded-full mt-4 flex items-center justify-center mx-auto gap-2">
+          <RefreshCw size={18} /> Rejouer
         </button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <h3 className="text-xl font-serif text-center mb-4">Question {currentQ + 1}/{questions.length}</h3>
-      <p className="text-lg text-center font-medium">{questions[currentQ].q}</p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
-        {questions[currentQ].options.map((opt, i) => (
-          <button key={i} onClick={() => handleAnswer(i)} className="bg-white/50 hover:bg-brand-pink hover:text-white transition-colors p-4 rounded-xl border border-brand-pink/20">
-            {opt}
+    <div 
+      ref={gameAreaRef}
+      className="relative h-[450px] w-full bg-white/30 rounded-2xl overflow-hidden border border-brand-pink/20 cursor-none touch-none"
+      onMouseMove={handleMouseMove}
+      onTouchMove={handleMouseMove}
+    >
+      {!isPlaying && missed < 5 ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/50 backdrop-blur-sm z-20">
+          <h3 className="text-2xl font-serif mb-4">Pluie de Cœurs</h3>
+          <p className="mb-6 text-center px-4">Déplace le panier pour attraper les cœurs qui tombent !<br/>(5 manqués = perdu)</p>
+          <button onClick={startGame} className="btn-primary px-8 py-3 rounded-full text-lg">
+            Commencer
           </button>
-        ))}
+        </div>
+      ) : null}
+
+      <div className="absolute top-4 left-4 font-bold text-lg z-10">Score: {score}</div>
+      <div className="absolute top-4 right-4 font-bold text-lg text-brand-red z-10">Vies: {5 - missed}</div>
+
+      {hearts.map(h => (
+        <div 
+          key={h.id}
+          className="absolute text-brand-red pointer-events-none"
+          style={{ left: `${h.x}%`, top: `${h.y}%`, transform: 'translate(-50%, -50%)' }}
+        >
+          <Heart size={24} fill="currentColor" />
+        </div>
+      ))}
+
+      <div 
+        className="absolute bottom-4 h-4 bg-brand-pink rounded-full transition-all duration-75 flex items-center justify-center"
+        style={{ left: `${basketX}%`, width: '60px', transform: 'translateX(-50%)' }}
+      >
+        <div className="w-12 h-8 bg-brand-pink/80 rounded-b-xl border-t-2 border-white/50"></div>
       </div>
     </div>
   );
@@ -236,7 +305,7 @@ const ClickHearts = () => {
 
 export default function Games() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'quiz' | 'memory' | 'click'>('quiz');
+  const [activeTab, setActiveTab] = useState<'catch' | 'memory' | 'click'>('catch');
 
   return (
     <motion.div 
@@ -259,10 +328,10 @@ export default function Games() {
 
         <div className="flex flex-wrap justify-center gap-4 mb-8">
           <button 
-            onClick={() => setActiveTab('quiz')}
-            className={`px-6 py-3 rounded-full font-medium flex items-center gap-2 transition-all ${activeTab === 'quiz' ? 'bg-brand-pink text-white shadow-md' : 'bg-white/50 hover:bg-white text-brand-dark'}`}
+            onClick={() => setActiveTab('catch')}
+            className={`px-6 py-3 rounded-full font-medium flex items-center gap-2 transition-all ${activeTab === 'catch' ? 'bg-brand-pink text-white shadow-md' : 'bg-white/50 hover:bg-white text-brand-dark'}`}
           >
-            <Brain size={20} /> Quiz Amoureux
+            <Heart size={20} /> Pluie de Cœurs
           </button>
           <button 
             onClick={() => setActiveTab('memory')}
@@ -287,7 +356,7 @@ export default function Games() {
               exit={{ opacity: 0, y: -20 }}
               transition={{ duration: 0.3 }}
             >
-              {activeTab === 'quiz' && <Quiz />}
+              {activeTab === 'catch' && <LoveCatch />}
               {activeTab === 'memory' && <Memory />}
               {activeTab === 'click' && <ClickHearts />}
             </motion.div>
